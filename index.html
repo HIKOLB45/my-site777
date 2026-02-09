@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GermanyMetal - Silver Exchange</title>
+
+<!-- ================== СТИЛІ ================== -->
+<style>
+/* ========= Базові стилі ========= */
+body{margin:0;font-family:'Segoe UI',sans-serif;background:#f7f9fc;color:#222;overflow-x:hidden;}
+header{background:#1e3a8a;color:white;padding:15px 30px;display:flex;justify-content:space-between;align-items:center;}
+header h1{margin:0;font-size:24px;}
+header .lang-switch{cursor:pointer;font-size:14px;}
+#price-container{text-align:center;margin:30px 0;}
+#price{font-size:48px;font-weight:bold;color:#1e3a8a;}
+#price-label{font-size:18px;margin-bottom:5px;}
+#chart-container{width:100%;max-width:1600px;margin:auto;height:700px;background:white;border-radius:10px;box-shadow:0 5px 15px rgba(0,0,0,0.1);padding:15px;}
+.controls{text-align:center;margin:20px 0;}
+button{margin:0 5px;padding:10px 15px;font-size:14px;border:none;border-radius:5px;cursor:pointer;background:#1e3a8a;color:white;transition:0.2s;}
+button:hover{background:#374eb8;}
+.panel{background:white;max-width:1600px;margin:auto;padding:10px;border-radius:10px;box-shadow:0 3px 10px rgba(0,0,0,0.05);}
+.news-item{padding:5px 0;border-bottom:1px solid #eee;}
+@media(max-width:1024px){#price{font-size:36px;}#chart-container{height:500px;}header h1{font-size:20px;}}
+@media(max-width:600px){#chart-container{height:350px;}}
+
+/* ========= Mega стилі ========= */
+.indicator-label{font-size:12px;color:#555;margin-right:10px;}
+.indicator-panel{margin:10px 0;display:flex;flex-wrap:wrap;justify-content:center;}
+.theme-light{background:#f7f9fc;color:#222;}
+.theme-dark{background:#111;color:#eee;}
+</style>
+
+<!-- ================== Chart.js + фінансові плагіни ================== -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.1.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/luxon@3"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1"></script>
+</head>
+
+<body class="theme-light" lang="uk">
+<header>
+<h1>GermanyMetal</h1>
+<div class="lang-switch" onclick="switchLang()">UKR / ENG</div>
+</header>
+
+<div id="price-container">
+<div id="price-label">Ціна срібла (USD / oz)</div>
+<div id="price">135.00 USD / oz</div>
+</div>
+
+<div class="controls">
+<button onclick="setChartType('line')">Лінія</button>
+<button onclick="setChartType('candlestick')">Свічки</button>
+<button onclick="setTimeframe('1D')">1D</button>
+<button onclick="setTimeframe('3D')">3D</button>
+<button onclick="setTimeframe('1W')">1W</button>
+<button onclick="setTimeframe('1M')">1M</button>
+<button onclick="setTimeframe('1Y')">1Y</button>
+<button onclick="setTimeframe('3Y')">3Y</button>
+<button onclick="switchTheme()">Тема</button>
+</div>
+
+<div class="indicator-panel">
+<span class="indicator-label">RSI</span><span class="indicator-label">MACD</span><span class="indicator-label">MA</span>
+</div>
+
+<div id="chart-container"><canvas id="chartCanvas"></canvas></div>
+
+<div class="panel">
+<h3>Новини / Історичні дані</h3>
+<div id="news-container"></div>
+</div>
+
+<script>
+// ================== Налаштування ==================
+let currentPrice = 135;
+let historicalData = [];
+let chartType = 'candlestick';
+let timeframe = '3D';
+let lang = 'uk';
+let simulationDays = 3;
+let startTime = Date.now();
+let theme = 'light';
+
+// ================== Ініціалізація графіка ==================
+const ctx = document.getElementById('chartCanvas').getContext('2d');
+const chart = new Chart(ctx,{
+type:'candlestick',
+data:{datasets:[{label:'Срібло',data:historicalData}]},
+options:{
+responsive:true,
+plugins:{legend:{display:false},tooltip:{mode:'index',intersect:false}},
+scales:{
+x:{type:'time',adapters:{date:{zone:'utc'}},time:{unit:'day'}},
+y:{beginAtZero:false}
+}
+}
+});
+
+// ================== Мова ==================
+function switchLang(){
+if(lang==='uk'){lang='en';document.getElementById('price-label').textContent='Silver Price (USD / oz)';} 
+else{lang='uk';document.getElementById('price-label').textContent='Ціна срібла (USD / oz)';}
+updateNews();
+}
+
+// ================== Тема ==================
+function switchTheme(){
+if(theme==='light'){theme='dark';document.body.className='theme-dark';} 
+else{theme='light';document.body.className='theme-light';}
+}
+
+// ================== Контролі ==================
+function setChartType(type){chartType=type;updateChart();}
+function setTimeframe(tf){timeframe=tf;updateChart();}
+
+// ================== Оновлення графіка ==================
+function updateChart(){
+if(chartType==='line'){
+chart.config.type='line';
+chart.data.datasets[0].data=historicalData.map(d=>({x:d.x,y:d.c}));
+} else {
+chart.config.type='candlestick';
+chart.data.datasets[0].data=historicalData;
+}
+chart.update();
+}
+
+// ================== Симуляція ціни ==================
+async function getRealPrice(){
+try{
+let response=await fetch('https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=XAGUSD&apikey=demo');
+let data=await response.json();
+let price=parseFloat(data["Global Quote"]["05. price"]);
+if(isNaN(price)) return currentPrice;
+return price;
+}catch(e){return currentPrice;}
+}
+
+async function simulatePrice(){
+const elapsedDays=(Date.now()-startTime)/(1000*60*60*24);
+if(elapsedDays<simulationDays){
+let change=(Math.random()-0.5)*4;
+currentPrice=Math.min(140,Math.max(120,currentPrice+change));
+}else{
+const realPrice=await getRealPrice();
+currentPrice += (realPrice - currentPrice)*0.05;
+}
+
+document.getElementById('price').textContent=currentPrice.toFixed(2)+' USD / oz';
+
+const date=new Date();
+historicalData.push({
+x:date,
+o:currentPrice-0.5,
+h:currentPrice+0.5+Math.random(),
+l:currentPrice-0.5-Math.random(),
+c:currentPrice+(Math.random()-0.5)
+});
+if(historicalData.length>1000) historicalData.shift();
+
+updateChart();
+updateNews();
+}
+
+// ================== Віджет новин ==================
+const newsItems=[
+{uk:'Нова партія срібла надійшла в продаж', en:'New batch of silver available'},
+{uk:'GermanyMetal запускає акції для трейдерів', en:'GermanyMetal launches promotions for traders'},
+{uk:'Ціна срібла зростає через ринкові фактори', en:'Silver price rises due to market factors'},
+{uk:'GermanyMetal додає новий графік MACD', en:'GermanyMetal adds new MACD chart'}
+];
+function updateNews(){
+const container=document.getElementById('news-container');
+container.innerHTML='';
+newsItems.forEach(item=>{
+const div=document.createElement('div');
+div.className='news-item';
+div.textContent=lang==='uk'?item.uk:item.en;
+container.appendChild(div);
+});
+}
+
+// ================== Ініціалізація ==================
+setInterval(simulatePrice,10000);
+
+// ================== Історичні дані ==================
+(function generateHistoricalData(){
+let basePrice=135;
+let date=new Date();
+date.setFullYear(date.getFullYear()-3);
+for(let i=0;i<1000;i++){
+let o=basePrice+Math.random()*2-1;
+let h=o+Math.random()*2;
+let l=o-Math.random()*2;
+let c=o+Math.random()*2-1;
+historicalData.push({x:new Date(date),o:h,l:l,c:c});
+date.setDate(date.getDate()+1);
+}
+updateChart();
+})();
+</script>
+</body>
+</html>
